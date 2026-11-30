@@ -1,0 +1,52 @@
+# Git
+.git
+.gitignore
+.github
+
+# Node / Frontend build artifacts
+**/node_modules
+frontend/dist
+
+# Python cache & virtual environments
+**/__pycache__
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv
+**/.venv
+venv
+**/venv
+env
+
+# Legacy Streamlit app
+frontend_streamlit_legacy
+
+# Environment files
+.env
+**/.env
+**/.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Tests & coverage
+backend/tests
+**/.pytest_cache
+**/.coverage
+**/coverage.xml
+
+# IDE, OS & logs
+.vscode
+.idea
+*.swp
+*.log
+.DS_Store
+Thumbs.db
+
+# Non-runtime project files
+/data
+/docs
+docker-compose.yml
+PROJECT_INVENTORY.md
+*.md
