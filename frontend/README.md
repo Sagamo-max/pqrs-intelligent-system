@@ -43,7 +43,7 @@ La interfaz quedará disponible en `http://localhost:5173`.
 | `npm run dev` | `vite` | Servidor de desarrollo con HMR |
 | `npm run build` | `tsc -b && vite build` | Verificación de tipos TypeScript y build de producción en `dist/` |
 | `npm run preview` | `vite preview --host 0.0.0.0 --port 4173` | Vista previa local del build de producción |
-| `npm start` | `serve -s dist -l $PORT` | Servido SPA en producción (usado en Railway) |
+| `npm start` | `serve -s dist -l $PORT` | Servido estático de `dist/` en producción |
 | `npm run lint` | `eslint . --max-warnings 0` | Linter estricto sin warnings |
 | `npm run format` / `format:check` | `prettier ...` | Formateo y verificación de estilo |
 | `npm run test:a11y` | `vitest run` | Pruebas automatizadas de accesibilidad con `axe-core` |
@@ -84,5 +84,5 @@ frontend/src/
 
 ## Despliegue
 
-- **Railway (servicio independiente):** consulta [README_DEPLOY.md](README_DEPLOY.md) y [railway.toml](railway.toml).
-- **Heroku (contenedor unificado):** el [Dockerfile](../Dockerfile) raíz compila este frontend y lo copia a `/app/static` para servirlo junto con FastAPI.
+- **Heroku (contenedor unificado):** el [Dockerfile](../Dockerfile) raíz compila este frontend y lo copia a `/app/static` para servirlo junto con FastAPI ([heroku.yml](../heroku.yml)).
+- **Preview local del build:** ejecuta `npm run build` seguido de `npm run preview` (puerto `4173`).

@@ -13,7 +13,6 @@ Sistema para recibir, sanitizar, clasificar, priorizar y dar trazabilidad audita
 - **Infraestructura y despliegue:**
   - **Local:** Docker Compose (`db` PostgreSQL 16 Alpine + `api` FastAPI).
   - **Contenedor unificado (Heroku Container Stack):** `Dockerfile` raíz multi-stage (Node 20 compila `frontend/dist` y Python 3.12 lo sirve como SPA estática desde FastAPI) + `heroku.yml`.
-  - **Servicios desacoplados (Railway):** servicio `backend` (`/backend`) y servicio `frontend` (`/frontend`) mediante `frontend/railway.toml` (Railpack + `serve`).
 - **CI/CD:** GitHub Actions (`.github/workflows/test.yml`) con PostgreSQL 16, migraciones Alembic, `pytest` con cobertura y *smoke test* de imagen Docker.
 
 ---
@@ -65,7 +64,22 @@ La aplicación web queda disponible en `http://localhost:5173`.
 
 1. **Docker Compose (desarrollo local):** `docker compose up -d` levanta `db` y `api` ejecutando `alembic upgrade head`.
 2. **Heroku Container Stack (despliegue unificado):** el [Dockerfile](Dockerfile) raíz compila `frontend/dist` y lo copia a `/app/static` para que FastAPI sirva tanto la API (`/api/v1/*`, `/api/auth/*`, `/health`) como la SPA desde un solo puerto, orquestado con [heroku.yml](heroku.yml).
-3. **Railway (servicios independientes):** despliegue separado del backend (`backend/`) y del frontend (`frontend/` mediante [frontend/railway.toml](frontend/railway.toml)), enlazando `VITE_API_BASE_URL` y `CORS_ORIGINS`.
+
+---
+
+## Validación con Banco Sintético (120 PQRS)
+
+El flujo real end-to-end del backend (sanitización Presidio + spaCy `es_core_news_md`, clasificación con OpenAI `gpt-6-luna`, SLA Ley 1755 y persistencia en PostgreSQL) fue evaluado sobre las **120 solicitudes** del banco sintético (`89` claras y `31` ambiguas) mediante [backend/scripts/run_benchmark_report.py](backend/scripts/run_benchmark_report.py):
+
+- **F1-score macro (4 categorías homologadas):** `0.9833` (`98.33%`, 118/120 correctas; *accuracy* estricto por enum literal: `80.83%`).
+- **Precisión en área / prioridad:** `88.33%` (106/120) / `70.83%` (85/120).
+- **Latencia promedio LLM / End-to-End:** `2.252 s` (`2251.7 ms`) / `2.296 s`.
+- **Tasa de fuga de PII (Ley 1581):** `0.00%` tanto en las 120 PQRS como en el subconjunto de 20 casos con PII colombiano inyectado.
+
+Los artefactos auditables se encuentran en:
+- **Informe ejecutivo:** [backend/reports/INFORME_VALIDACION_BANCO_PQRS.md](backend/reports/INFORME_VALIDACION_BANCO_PQRS.md)
+- **Resultados completos (JSON):** [backend/reports/benchmark_resultados_120.json](backend/reports/benchmark_resultados_120.json)
+- **Detalle caso a caso (CSV):** [backend/reports/benchmark_detalle_120.csv](backend/reports/benchmark_detalle_120.csv)
 
 ---
 
@@ -75,6 +89,8 @@ La aplicación web queda disponible en `http://localhost:5173`.
 pqrs-intelligent-system/
 ├── .github/workflows/         # CI/CD (test.yml: pytest + cobertura + docker smoke test)
 ├── backend/                   # API FastAPI, modelos, servicios, Alembic (10 migraciones) y pytest
+│   ├── reports/               # Informe, JSON, CSV y capturas de validación del banco (120 PQRS)
+│   └── scripts/               # create_master.py, diagnose_sanitizer.py, run_benchmark_report.py
 ├── data/banco_pruebas/        # Banco sintético de 120 PQRS y reporte de distribución
 ├── docs/                      # Contratos API (HU-15..HU-19) y auditoría del prompt
 ├── frontend/                  # Aplicación web React + TypeScript + Vite + TailwindCSS (activa)
@@ -93,10 +109,10 @@ pqrs-intelligent-system/
 ## Documentación Adicional
 
 - **Inventario técnico completo:** [PROJECT_INVENTORY.md](PROJECT_INVENTORY.md)
+- **Informe de validación con banco sintético (120 PQRS):** [backend/reports/INFORME_VALIDACION_BANCO_PQRS.md](backend/reports/INFORME_VALIDACION_BANCO_PQRS.md)
 - **Backend (configuración, seguridad, migraciones y riesgos CVE):** [backend/README.md](backend/README.md)
 - **Pruebas del backend:** [backend/tests/README.md](backend/tests/README.md)
 - **Frontend activo (scripts, rutas RBAC y arquitectura):** [frontend/README.md](frontend/README.md)
-- **Despliegue del frontend en Railway:** [frontend/README_DEPLOY.md](frontend/README_DEPLOY.md)
 - **Contratos API HU-15 a HU-19:** [docs/CONTRATOS_API_HU15_HU19.md](docs/CONTRATOS_API_HU15_HU19.md)
 - **Sanitización PII y calibración NER:** [INTEGRACION_SANITIZER.md](INTEGRACION_SANITIZER.md) y [REVISION_SANITIZER_FIX_NER.md](REVISION_SANITIZER_FIX_NER.md)
 - **Banco sintético de 120 PQRS:** [data/banco_pruebas/reporte_distribucion.md](data/banco_pruebas/reporte_distribucion.md)
