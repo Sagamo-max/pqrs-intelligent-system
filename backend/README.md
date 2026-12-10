@@ -142,7 +142,7 @@ Nunca hardcodees valores reales ni subas `.env` al repositorio.
 - El primer usuario `MASTER` se crea con `python scripts/create_master.py`.
 - `tests/conftest.py` rechaza la ejecución si `TEST_DATABASE_URL` es igual a `DATABASE_URL`.
 
-## Tests
+## Tests y Validación Sintética
 
 Las pruebas requieren PostgreSQL; no usan SQLite porque los modelos utilizan `JSONB` y `UUID`.
 
@@ -157,6 +157,14 @@ Para obtener cobertura:
 ```bash
 pytest --cov=app --cov-report=term-missing
 ```
+
+Para ejecutar la validación end-to-end contra las 120 solicitudes del banco sintético (con persistencia en PostgreSQL y generación de reportes en `backend/reports/`):
+
+```bash
+python scripts/run_benchmark_report.py
+```
+
+El informe resultante se guarda en [reports/INFORME_VALIDACION_BANCO_PQRS.md](reports/INFORME_VALIDACION_BANCO_PQRS.md) junto con [reports/benchmark_resultados_120.json](reports/benchmark_resultados_120.json) y [reports/benchmark_detalle_120.csv](reports/benchmark_detalle_120.csv).
 
 ## Migrations
 
@@ -227,7 +235,7 @@ The image is considered production-ready with these two documented exceptions.
   - Sanitización de PII colombiana en 3 capas con Microsoft Presidio + spaCy (`es_core_news_md`) y fallback regex determinista (`SHU-12-1`).
   - Autenticación JWT con refresh rotativo, blacklist, rate limiting y RBAC jerárquico (`HU-13`).
   - Reasignación de área, detalle con línea de tiempo IA/Humana, auditoría técnica IA, auditoría de cambios y dashboard de métricas (`HU-15` a `HU-19`).
-  - Migración del frontend a React + Vite + TypeScript y soporte de despliegue unificado en Heroku y desacoplado en Railway.
+  - Migración del frontend a React + Vite + TypeScript y soporte de despliegue unificado en Heroku.
 - **Pendientes / mejoras futuras:**
   - Respaldar `SlidingWindowRateLimiter` con Redis si se escala el servicio a múltiples réplicas o *workers* en producción.
   - Actualizar imagen base cuando Debian publique parche para `CVE-2026-85091` (`zlib`).

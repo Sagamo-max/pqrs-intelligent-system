@@ -46,7 +46,7 @@ Flujo principal implementado:
 | UI y estilos frontend | TailwindCSS + Radix UI (`shadcn/ui`) + Lucide + Sonner | TailwindCSS `^3.4.17`, `lucide-react ^0.468.0`, `sonner ^1.7.1` |
 | Estado, formularios y gráficas | TanStack Query + Zustand + Axios + RHF + Zod + Recharts | Query `^5.62.0`, Zustand `^5.0.2`, Axios `^1.7.9`, Zod `^3.24.1`, Recharts `^2.15.0` |
 | Frontend legado (`frontend_streamlit_legacy/`) | Streamlit + httpx + pandas | Archivado como referencia histórica del MVP inicial |
-| Contenedores y PaaS | Docker + Docker Compose + Heroku + Railway | `Dockerfile` raíz (unificado), `heroku.yml`, `frontend/railway.toml` |
+| Contenedores y PaaS | Docker + Docker Compose + Heroku | `Dockerfile` raíz (unificado), `heroku.yml` |
 | CI/CD | GitHub Actions | Python 3.12, PostgreSQL 16, `pytest` + Codecov + Docker build smoke test |
 | Pruebas | `pytest`, `pytest-cov`, `pytest-mock`, `httpx`, `Vitest`, `axe-core` | Backend `pytest` + Frontend `vitest` (accesibilidad) |
 
@@ -104,24 +104,23 @@ pqrs-intelligent-system/
 │   │   ├── schemas/               # contratos Pydantic v2
 │   │   └── services/              # classifier, heuristic_classifier, sanitizer_service, sla, etc.
 │   ├── alembic/versions/          # 10 migraciones (hasta b2c3d4e5f6a7)
+│   ├── reports/                   # informe, JSON, CSV y capturas de validación (120 PQRS)
 │   ├── tests/                     # pruebas unitarias (9 módulos) e integración (8 módulos)
-│   ├── scripts/                   # create_master.py, diagnose_sanitizer.py
+│   ├── scripts/                   # create_master.py, diagnose_sanitizer.py, run_benchmark_report.py
 │   ├── Dockerfile
 │   ├── requirements.txt
 │   └── constraints.txt
 ├── data/banco_pruebas/            # banco sintético de 120 PQRS (.json, .csv, reporte_distribucion.md)
 ├── docs/                          # CONTRATOS_API_HU15_HU19.md y auditoria_prompt/
 ├── frontend/                      # SPA React 18 + TypeScript + Vite + TailwindCSS (activa)
-│   ├── src/
-│   │   ├── api/                   # cliente Axios + refresh automático y módulos por recurso
-│   │   ├── components/            # auth guards, layout Public/Admin y componentes UI Radix
-│   │   ├── pages/                 # Landing, Radicar, Login y vistas admin/*
-│   │   ├── stores/                # Zustand (authStore, themeStore)
-│   │   ├── lib/                   # dates, errors, labels, utils
-│   │   ├── test/                  # a11y.test.tsx (Vitest + axe-core)
-│   │   └── types/                 # contratos TypeScript de la API
-│   ├── railway.toml
-│   └── README_DEPLOY.md
+│   └── src/
+│       ├── api/                   # cliente Axios + refresh automático y módulos por recurso
+│       ├── components/            # auth guards, layout Public/Admin y componentes UI Radix
+│       ├── pages/                 # Landing, Radicar, Login y vistas admin/*
+│       ├── stores/                # Zustand (authStore, themeStore)
+│       ├── lib/                   # dates, errors, labels, utils
+│       ├── test/                  # a11y.test.tsx (Vitest + axe-core)
+│       └── types/                 # contratos TypeScript de la API
 ├── frontend_streamlit_legacy/     # MVP anterior en Streamlit (archivado)
 ├── scripts/                       # validar_banco_pqrs.py
 ├── Dockerfile                     # build unificado Node 20 + Python 3.12 (SPA + API)
@@ -234,7 +233,6 @@ Punto de entrada de rutas: [frontend/src/App.tsx](frontend/src/App.tsx).
 ### Despliegue
 - **Local (`docker-compose.yml`):** servicios `db` (`postgres:16-alpine` con volumen y healthcheck) y `api` ([backend/Dockerfile](backend/Dockerfile) multi-stage con `alembic upgrade head` automático).
 - **Unificado / Heroku ([Dockerfile](Dockerfile) raíz + [heroku.yml](heroku.yml)):** Stage 1 (`node:20-alpine`) compila `frontend/dist` con `VITE_API_BASE_URL=/api/v1`; Stage 2 (`python:3.12-slim`) instala dependencias backend + `es_core_news_md` y copia el frontend compilado a `/app/static` para servir API y SPA desde FastAPI.
-- **Desacoplado / Railway ([frontend/railway.toml](frontend/railway.toml), [frontend/README_DEPLOY.md](frontend/README_DEPLOY.md)):** compila `frontend/` con Railpack y sirve `dist` con `npx serve -s dist -l $PORT`.
 
 ### CI/CD
 [`.github/workflows/test.yml`](.github/workflows/test.yml) ejecuta:
@@ -254,9 +252,10 @@ Existen **10 archivos de migración** en `backend/alembic/versions/` hasta la re
 9. `fc9b7aa1bd27_add_ai_audit_attempts_and_.py` — tabla `ai_audit_attempts` y `classification_source`.
 10. `b2c3d4e5f6a7_audit_hu17_hu18_enhancements.py` — soporte multi-auditoría IA por ticket y columna `funcionario_id` en `change_audits`.
 
-### Pruebas verificadas
+### Pruebas verificadas y validación sintética
 - **Backend (`pytest` contra PostgreSQL):** **262 pruebas aprobadas, 1 `xfail` esperado** (`test_default_area_is_unique`), repartidas en 9 módulos unitarios (`backend/tests/unit/`) y 8 módulos de integración (`backend/tests/integration/`).
 - **Frontend (`npm run test:a11y` con Vitest + `axe-core`):** **3/3 pruebas de accesibilidad aprobadas** en `/radicar`, `/login` y `/admin/dashboard` ([a11y.test.tsx](frontend/src/test/a11y.test.tsx)).
+- **Validación con banco sintético (120 PQRS, OpenAI `gpt-6-luna` + Presidio):** F1 macro `0.9833` (`98.33%` en 4 categorías homologadas), precisión en área `88.33%` y prioridad `70.83%`, latencia promedio LLM `2.252 s`, y `0.00%` de fuga PII en 120 solicitudes y 20 casos con PII inyectado. Evidencia auditable en [INFORME_VALIDACION_BANCO_PQRS.md](backend/reports/INFORME_VALIDACION_BANCO_PQRS.md), [benchmark_resultados_120.json](backend/reports/benchmark_resultados_120.json) y [benchmark_detalle_120.csv](backend/reports/benchmark_detalle_120.csv).
 
 ---
 
@@ -269,6 +268,7 @@ Existen **10 archivos de migración** en `backend/alembic/versions/` hasta la re
 | Migraciones Alembic | 10 archivos (cabeza `b2c3d4e5f6a7`) |
 | Pruebas Backend (`pytest`) | 262 aprobadas, 1 `xfail` esperado |
 | Pruebas Frontend (`vitest` a11y) | 3 aprobadas (`axe-core`) |
+| Validación sintética (120 PQRS) | F1 macro `0.9833`, latencia promedio `2.252 s`, fuga PII `0.00%` |
 | Historias implementadas | HU-07, HU-08, HU-09, HU-10/SLA, HU-12, HU-13, HU-14, HU-15, HU-16, HU-17, HU-18, HU-19 y SHU-12-1 |
 
 ---
