@@ -106,19 +106,32 @@ El servicio `api` ejecuta `alembic upgrade head` automáticamente al arrancar me
 
 | Variable | Requerida | Valor por defecto | Descripción |
 |---|---:|---|---|
-| `DATABASE_URL` | Sí | — | URL de conexión a PostgreSQL |
+| `DATABASE_URL` | Sí | — | URL de conexión a PostgreSQL (`postgres://` y `postgresql://` se normalizan automáticamente a `postgresql+psycopg://` en `app/core/config.py`) |
 | `TEST_DATABASE_URL` | Sí para tests | — | URL de una base de datos PostgreSQL aislada para pruebas |
 | `OPENAI_API_KEY` | Sí | — | Clave del proveedor de IA |
 | `AI_PROVIDER` | No | `openai` | Proveedor de clasificación |
-| `AI_MODEL_NAME` | Sí | — | Modelo usado para clasificar |
+| `AI_MODEL_NAME` | Sí | — | Modelo usado para clasificar (Compose usa `gpt-6-luna`) |
 | `AI_BASE_URL` | No | — | URL base opcional para un proveedor compatible |
-| `JWT_SECRET_KEY` | Sí | — | Secreto usado para firmar tokens JWT |
+| `JWT_SECRET_KEY` | Sí | — | Secreto usado para firmar `access_token` JWT |
 | `JWT_ALGORITHM` | No | `HS256` | Algoritmo de firma JWT |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | No | `60` | Duración de los tokens de acceso |
+| `JWT_REFRESH_SECRET_KEY` | Sí | — | Secreto usado para firmar `refresh_token` rotativos |
+| `JWT_REFRESH_EXPIRE_DAYS` | No | `7` | Duración de los refresh tokens en días |
+| `CORS_ORIGINS` | No | `http://localhost:5173,http://localhost:3000` | Lista separada por comas de orígenes CORS permitidos |
+| `PUBLIC_PQRS_RATE_LIMIT_MAX` | No | `15` | Máximo de radicaciones públicas por IP dentro de la ventana |
+| `PUBLIC_PQRS_RATE_LIMIT_WINDOW_SECONDS` | No | `60` | Ventana en segundos para el rate limit de `POST /api/v1/pqrs/` |
 | `PROJECT_NAME` | No | `Ticket Intelligent Triage API` | Nombre del proyecto |
-| `API_V1_STR` | No | `/api/v1` | Prefijo de la API |
+| `API_V1_STR` | No | `/api/v1` | Prefijo principal de la API |
 
 Nunca hardcodees valores reales ni subas `.env` al repositorio.
+
+## Rutas y servido estático SPA
+
+- **Doble prefijo de negocio:** `app/main.py` monta los routers de `stats`, `alert`, `audit`, `area`, `dashboard` y `ticket` tanto bajo `/api/v1` como bajo `/api`.
+- **Autenticación y salud:** `auth` usa `/api/auth/*` y `health` usa `/health`.
+- **Radicación pública:** `POST /api/v1/pqrs/` es público y aplica el limitador de ventana deslizante por IP (`app/core/rate_limit.py`).
+- **Contratos HU-15 a HU-19:** consulta [../docs/CONTRATOS_API_HU15_HU19.md](../docs/CONTRATOS_API_HU15_HU19.md) para el detalle de `PATCH /pqrs/{id}/area`, `GET /pqrs/{id}`, `GET /pqrs/{id}/auditoria-ia`, `PATCH /pqrs/{id}/prioridad` y `GET /dashboard/metricas`.
+- **Servido SPA unificado:** cuando existe `backend/static/index.html` (como en el build multi-stage del `Dockerfile` raíz para Heroku en `../heroku.yml`), FastAPI sirve `/assets` y redirige las rutas del frontend hacia `index.html` excluyendo `api/*`, `health`, `docs`, `redoc` y `openapi.json`.
 
 ## Seguridad
 
@@ -208,8 +221,13 @@ docker scout cves local://pqrs-intelligent-system-api:latest --only-severity hig
 
 The image is considered production-ready with these two documented exceptions.
 
-## Roadmap
+## Roadmap y estado de hitos
 
-- HU-14: migrar la sanitización de PII a Microsoft Presidio.
-- Añadir autenticación en endpoints admin.
-- Fusionar con el módulo del compañero mediante un monolito modular por eventos.
+- **Completados:**
+  - Sanitización de PII colombiana en 3 capas con Microsoft Presidio + spaCy (`es_core_news_md`) y fallback regex determinista (`SHU-12-1`).
+  - Autenticación JWT con refresh rotativo, blacklist, rate limiting y RBAC jerárquico (`HU-13`).
+  - Reasignación de área, detalle con línea de tiempo IA/Humana, auditoría técnica IA, auditoría de cambios y dashboard de métricas (`HU-15` a `HU-19`).
+  - Migración del frontend a React + Vite + TypeScript y soporte de despliegue unificado en Heroku y desacoplado en Railway.
+- **Pendientes / mejoras futuras:**
+  - Respaldar `SlidingWindowRateLimiter` con Redis si se escala el servicio a múltiples réplicas o *workers* en producción.
+  - Actualizar imagen base cuando Debian publique parche para `CVE-2026-85091` (`zlib`).

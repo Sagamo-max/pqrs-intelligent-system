@@ -1,358 +1,301 @@
-# Inventario técnico del proyecto
+# Inventario Técnico del Proyecto — SmartPQRS
 
-> Inventario interno del estado del MVP. Elaborado a partir del código fuente,
-> manifiestos, migraciones, pruebas y configuración disponible en el
-> repositorio. Los conteos de pruebas y cobertura indicados como reportados
-> deben confirmarse en CI cuando se requiera una cifra oficial.
+> Inventario técnico elaborado a partir del código fuente, manifiestos, migraciones Alembic, pruebas ejecutadas y configuración de despliegue disponibles en el repositorio.
+
+---
 
 ## 1. Visión general
 
-**Nombre:** PQRS Intelligent System.
+**Nombre:** SmartPQRS (`PQRS Intelligent System`).
 
-**Problema:** Las peticiones, quejas, reclamos y solicitudes pueden perderse,
-clasificarse incorrectamente o llegar a un área equivocada. Esto aumenta el
-riesgo de incumplir los plazos de atención de la Ley 1755 de 2015 y deteriora
-la experiencia del ciudadano.
+**Problema:** Las peticiones, quejas, reclamos y sugerencias pueden perderse, clasificarse incorrectamente o llegar a un área equivocada. Esto aumenta el riesgo de incumplir los plazos legales de la **Ley 1755 de 2015** y expone datos personales sensibles regulados por la **Ley 1581 de 2012**.
 
-**Hipótesis del MVP:** Un motor de triaje automático puede clasificar y enrutar
-una PQRS con una intervención humana mínima, conservar una justificación
-auditable, calcular un SLA legal y mantener un comportamiento seguro cuando el
-proveedor de IA no está disponible. El texto enviado al proveedor externo se
-sanitiza previamente para reducir la exposición de PII.
+**Solución implementada:** Un motor de triaje inteligente que recibe solicitudes públicas, enmascara datos personales (PII) antes de consultar al LLM externo, clasifica y enruta con cascada resiliente, calcula plazos SLA en días hábiles colombianos, conserva auditoría completa (decisiones IA e intervenciones humanas) y expone un panel administrativo con control de acceso por roles (RBAC).
 
-El flujo principal implementado es:
+Flujo principal implementado:
 
-1. Recibir la solicitud y los datos del ciudadano.
-2. Persistir la PQRS y reutilizar el ciudadano cuando corresponde.
-3. Sanitizar el texto.
-4. Intentar clasificación con OpenAI.
+1. Recibir la solicitud pública y los datos del ciudadano (con *rate limiting* IP).
+2. Persistir la PQRS (`tickets`) y crear o reutilizar el solicitante (`claimants`).
+3. Sanitizar el texto libre en 3 capas (Presidio + spaCy + regex colombiano).
+4. Intentar clasificación estructurada con OpenAI (`gpt-6-luna` por defecto).
 5. Aplicar heurística local o fallback fijo si la IA falla.
-6. Resolver el área, prioridad, tipo y SLA.
-7. Persistir la auditoría y los intentos fallidos.
-8. Exponer listado, alertas, estadísticas y auditoría al funcionario.
+6. Resolver el área contra el catálogo (`areas`) y calcular el SLA legal determinista.
+7. Persistir la auditoría IA (`ai_audits`) y los intentos fallidos (`ai_audit_attempts`).
+8. Exponer dashboard, listado, detalle con línea de tiempo, alertas, gestión de áreas/funcionarios y auditoría en la SPA React + Vite.
+
+---
 
 ## 2. Stack tecnológico
 
 | Capa | Tecnología | Versión o referencia configurada |
 |---|---|---|
-| Backend HTTP | FastAPI | `>=0.110,<1.0` |
-| Servidor ASGI | Uvicorn | `>=0.28,<1.0` |
-| ORM | SQLAlchemy | `>=2.0.28,<3.0` |
-| Validación y esquemas | Pydantic | `>=2.6,<3.0` |
-| Configuración | pydantic-settings | `>=2.2,<3.0` |
-| Base de datos | PostgreSQL | 16, imagen `postgres:16-alpine` |
-| Driver PostgreSQL | psycopg | `>=3.1,<4.0` |
-| Migraciones | Alembic | `>=1.13.1,<2.0` |
-| Clasificación | OpenAI Python SDK + Structured Outputs | Modelo configurado por `AI_MODEL_NAME`; Compose usa `gpt-6-luna` |
-| NLP/PII | Microsoft Presidio + spaCy | Modelo `es_core_news_md` |
-| Autenticación | PyJWT + passlib/bcrypt | PyJWT `>=2.8`; bcrypt `>=4,<5` |
-| Resiliencia | tenacity | `>=8.2` |
-| Calendario legal | holidays-co-full | `>=1.1` |
-| Frontend | Streamlit + httpx + pandas | Dependencias en `frontend/requirements.txt` |
-| Contenedores | Docker + Docker Compose | API y PostgreSQL |
-| CI | GitHub Actions | Python 3.12, PostgreSQL 16 |
-| Pruebas | pytest, pytest-cov, pytest-mock | Dependencias de desarrollo del backend |
+| Backend HTTP | FastAPI | `>=0.110.0,<1.0.0` |
+| Servidor ASGI | Uvicorn (`[standard]`) | `>=0.28.0,<1.0.0` |
+| ORM | SQLAlchemy | `>=2.0.28,<3.0.0` |
+| Validación y esquemas | Pydantic | `>=2.6.0,<3.0.0` |
+| Configuración | `pydantic-settings` + `python-dotenv` | `>=2.2.0,<3.0.0` / `>=1.0.1,<2.0.0` |
+| Base de datos | PostgreSQL | 16 (`postgres:16-alpine` en Docker) |
+| Driver PostgreSQL | `psycopg[binary]` | `>=3.1.0,<4.0.0` |
+| Migraciones | Alembic | `>=1.13.1,<2.0.0` (10 revisiones) |
+| Clasificación IA | OpenAI Python SDK + *Structured Outputs* | Modelo configurable (`AI_MODEL_NAME`, por defecto `gpt-6-luna`) |
+| Resiliencia IA | `tenacity` | `>=8.2.0` (hasta 3 intentos con backoff exponencial) |
+| NLP / Sanitización PII | Microsoft Presidio + spaCy | `presidio-analyzer/anonymizer >=2.2.0`, `spacy >=3.7.0`, modelo `es_core_news_md` |
+| Calendario legal | `holidays-co-full` | `>=1.1.0` |
+| Autenticación | `PyJWT` + `passlib[bcrypt]` + `bcrypt` | `PyJWT >=2.8.0`; `bcrypt >=4.0,<5.0` |
+| Frontend activo (`frontend/`) | React + TypeScript + Vite | React `^18.3.1`, TypeScript `^5.7.2`, Vite `^6.0.6` |
+| UI y estilos frontend | TailwindCSS + Radix UI (`shadcn/ui`) + Lucide + Sonner | TailwindCSS `^3.4.17`, `lucide-react ^0.468.0`, `sonner ^1.7.1` |
+| Estado, formularios y gráficas | TanStack Query + Zustand + Axios + RHF + Zod + Recharts | Query `^5.62.0`, Zustand `^5.0.2`, Axios `^1.7.9`, Zod `^3.24.1`, Recharts `^2.15.0` |
+| Frontend legado (`frontend_streamlit_legacy/`) | Streamlit + httpx + pandas | Archivado como referencia histórica del MVP inicial |
+| Contenedores y PaaS | Docker + Docker Compose + Heroku + Railway | `Dockerfile` raíz (unificado), `heroku.yml`, `frontend/railway.toml` |
+| CI/CD | GitHub Actions | Python 3.12, PostgreSQL 16, `pytest` + Codecov + Docker build smoke test |
+| Pruebas | `pytest`, `pytest-cov`, `pytest-mock`, `httpx`, `Vitest`, `axe-core` | Backend `pytest` + Frontend `vitest` (accesibilidad) |
 
-Las restricciones de seguridad para dependencias transitivas están en
-`backend/constraints.txt` e incluyen `msgpack`, `urllib3` y `setuptools`.
+Las restricciones de seguridad para dependencias transitivas están fijadas en [backend/constraints.txt](backend/constraints.txt) (`msgpack>=1.2.3`, `urllib3>=2.8.0`, `setuptools>=78.1.1`).
+
+---
 
 ## 3. Funcionalidades por historia de usuario
 
 | HU | Descripción | Archivos clave | Cobertura |
 |---|---|---|---|
-| HU-07 | Clasificación del área responsable mediante IA, resolución contra el catálogo y área predeterminada segura | `backend/app/services/classifier.py`, `backend/app/services/area_service.py`, `backend/app/schemas/classification.py` | `backend/tests/unit/test_classifier.py`, `backend/tests/unit/test_area_service.py` |
-| HU-08 | Persistencia de la decisión, justificación, texto original/sanitizado, proveedor, modelo y metadata | `backend/app/models/audit.py`, `backend/app/services/audit_service.py`, `backend/app/routers/audit.py`, `backend/app/schemas/audit.py` | `backend/tests/integration/test_audit_router.py` |
-| HU-09 | Cascada OpenAI con reintentos, heurística local y fallback fijo; registro de intentos fallidos | `backend/app/services/classifier.py`, `backend/app/services/heuristic_classifier.py`, `backend/app/models/audit_attempt.py`, `backend/app/services/audit_service.py` | `backend/tests/unit/test_classifier_cascade.py`, `backend/tests/unit/test_heuristic_classifier.py`, `backend/tests/integration/test_tickets_router.py` |
-| HU-10 / SLA | Cálculo determinista de fechas de vencimiento en días hábiles colombianos | `backend/app/services/sla.py`, `backend/app/services/ticket_service.py` | `backend/tests/unit/test_sla.py`, `backend/tests/integration/test_sla_validation.py` |
-| HU-12 | Alertas para PQRS vencidas y próximas a vencer, con exclusión de estados resueltos/cerrados | `backend/app/routers/alert.py`, `backend/app/schemas/alert.py` | `backend/tests/integration/test_alerts_router.py` |
-| HU-13 | Autenticación JWT, refresh rotativo, blacklist, rate limiting y RBAC jerárquico | `backend/app/routers/auth.py`, `backend/app/core/security.py`, `backend/app/core/auth_deps.py`, `backend/app/models/funcionario.py`, `backend/app/models/refresh_token.py`, `backend/app/models/token_blacklist.py` | `backend/tests/integration/test_auth_router.py` |
-| HU-14 | Listado paginado y filtrable, con visibilidad de ANALISTA limitada a su área | `backend/app/routers/ticket.py`, `backend/app/schemas/ticket.py` | `backend/tests/integration/test_tickets_list_router.py` |
-| SHU-12-1 | Sanitización de nombres, emails, teléfonos y documentos colombianos con Presidio | `backend/app/services/sanitizer_service.py` | `backend/tests/unit/test_sanitizer.py` |
+| HU-07 | Clasificación del área responsable mediante IA, resolución contra el catálogo y área predeterminada segura (`ATENCION_USUARIO`) | `backend/app/services/classifier.py`, `backend/app/services/area_service.py`, `backend/app/schemas/classification.py` | `tests/unit/test_classifier.py`, `tests/unit/test_area_service.py` |
+| HU-08 | Persistencia de decisión, justificación, texto original/sanitizado, proveedor, modelo y metadata | `backend/app/models/audit.py`, `backend/app/services/audit_service.py`, `backend/app/routers/audit.py`, `backend/app/schemas/audit.py` | `tests/integration/test_audit_router.py` |
+| HU-09 | Cascada OpenAI con reintentos, heurística local y fallback fijo; registro de intentos fallidos | `backend/app/services/classifier.py`, `backend/app/services/heuristic_classifier.py`, `backend/app/models/audit_attempt.py`, `backend/app/services/audit_service.py` | `tests/unit/test_classifier_cascade.py`, `tests/unit/test_heuristic_classifier.py`, `tests/integration/test_tickets_router.py` |
+| HU-10 / SLA | Cálculo determinista de fechas de vencimiento en días hábiles colombianos y salvaguarda para `CONSULTATION` | `backend/app/services/sla.py`, `backend/app/services/ticket_service.py` | `tests/unit/test_sla.py`, `tests/integration/test_sla_validation.py` |
+| HU-12 | Alertas para PQRS vencidas (`OVERDUE`) y próximas a vencer (`DUE_SOON`), excluyendo `RESOLVED`/`CLOSED` | `backend/app/routers/alert.py`, `backend/app/schemas/alert.py` | `tests/integration/test_alerts_router.py` |
+| HU-13 | Autenticación JWT, refresh rotativo por familia, blacklist, rate limiting en login y RBAC jerárquico | `backend/app/routers/auth.py`, `backend/app/core/security.py`, `backend/app/core/auth_deps.py`, `backend/app/models/funcionario.py`, `refresh_token.py`, `token_blacklist.py` | `tests/integration/test_auth_router.py` |
+| HU-14 | Listado paginado y filtrable por tipo, estado, área, prioridad y validación SLA, acotado al área para `ANALISTA` | `backend/app/routers/ticket.py`, `backend/app/schemas/ticket.py` | `tests/integration/test_tickets_list_router.py` |
+| HU-15 | Reasignación manual de área responsable (`PATCH /pqrs/{id}/area`) sin alterar estado ni SLA | `backend/app/routers/ticket.py`, `backend/app/services/ticket_service.py`, `backend/app/schemas/ticket.py` | `tests/unit/test_hu15_hu19_endpoints.py` |
+| HU-16 | Detalle integral de PQRS (`GET /pqrs/{id}`) con solicitante, SLA, IA y timeline cronológico (`IA` vs `HUMANO`) | `backend/app/routers/ticket.py`, `backend/app/services/ticket_service.py`, `backend/app/schemas/ticket.py` | `tests/unit/test_hu15_hu19_endpoints.py` |
+| HU-17 | Histórico completo de auditoría técnica de IA (`GET /pqrs/{id}/auditoria-ia`) restringido a `SUPERVISOR` y `MASTER` | `backend/app/routers/audit.py`, `backend/app/models/audit.py`, `backend/app/schemas/audit.py` | `tests/unit/test_hu15_hu19_endpoints.py`, `tests/integration/test_audit_router.py` |
+| HU-18 | Auditoría de intervenciones humanas (`change_audits`) y cambio manual de prioridad (`PATCH /pqrs/{id}/prioridad`) | `backend/app/routers/ticket.py`, `backend/app/services/change_audit_service.py`, `backend/app/models/audit.py` | `tests/unit/test_hu15_hu19_endpoints.py` |
+| HU-19 | Dashboard de métricas agregadas en tiempo real (`GET /dashboard/metricas`) por tipo, área, prioridad y SLA | `backend/app/routers/dashboard.py`, `backend/app/services/dashboard_service.py`, `backend/app/schemas/dashboard.py` | `tests/unit/test_hu15_hu19_endpoints.py` |
+| SHU-12-1 | Sanitización PII colombiana (`CO_CEDULA`, `CO_NIT`, `CO_ADDRESS`, `PHONE_NUMBER`, `EMAIL_ADDRESS`, `PERSON`) en 3 capas anti falsos positivos | `backend/app/services/sanitizer_service.py`, `REVISION_SANITIZER_FIX_NER.md` | `tests/unit/test_sanitizer.py` |
 
-Además, el alta de PQRS, reutilización de ciudadanos, atomicidad de la
-transacción y persistencia de auditorías están cubiertos por
-`backend/tests/integration/test_tickets_router.py`. El catálogo de áreas y sus
-operaciones administrativas están cubiertos por
-`backend/tests/integration/test_areas_router.py`; las estadísticas por fuente,
-por `backend/tests/integration/test_stats_router.py`.
+Además, el catálogo de áreas está cubierto por `tests/integration/test_areas_router.py` y las estadísticas por fuente por `tests/integration/test_stats_router.py`; despliegue CORS y estático SPA están cubiertos en `tests/unit/test_cors.py` y `tests/unit/test_heroku_deploy.py`.
+
+---
 
 ## 4. Arquitectura
 
 ```mermaid
 graph TB
-    Browser[Evaluador / navegador] --> Frontend[Frontend Streamlit]
+    Browser[Ciudadano / Funcionario] --> Frontend[Frontend React + Vite SPA]
     Frontend -->|HTTP + Bearer JWT| API[API FastAPI]
+    API -->|Opcional en Heroku: /app/static| Frontend
     API --> DB[(PostgreSQL 16)]
     API --> Presidio[Microsoft Presidio]
     Presidio --> spaCy[spaCy es_core_news_md]
     API --> OpenAI[Proveedor OpenAI configurado]
-    API --> Audit[(Auditoría de IA)]
+    API --> Audit[(ai_audits + change_audits)]
 ```
 
 ### Estructura principal
 
 ```text
 pqrs-intelligent-system/
+├── .github/workflows/
+│   └── test.yml                   # CI: PostgreSQL 16, pytest, cobertura y Docker smoke test
 ├── backend/
 │   ├── app/
-│   │   ├── core/          # configuración, DB, seguridad y dependencias auth
-│   │   ├── models/        # entidades SQLAlchemy
-│   │   ├── routers/       # auth, PQRS, áreas, auditoría, stats, alertas, health
-│   │   ├── schemas/       # contratos Pydantic
-│   │   └── services/      # clasificación, sanitización, SLA, persistencia
-│   ├── alembic/versions/  # 9 migraciones
-│   ├── tests/             # pruebas unitarias e integración
-│   ├── scripts/           # bootstrap de MASTER
+│   │   ├── core/                  # config, database, security, auth_deps, rate_limit
+│   │   ├── models/                # 10 tablas SQLAlchemy
+│   │   ├── routers/               # auth, ticket, area, audit, stats, alert, dashboard, health
+│   │   ├── schemas/               # contratos Pydantic v2
+│   │   └── services/              # classifier, heuristic_classifier, sanitizer_service, sla, etc.
+│   ├── alembic/versions/          # 10 migraciones (hasta b2c3d4e5f6a7)
+│   ├── tests/                     # pruebas unitarias (9 módulos) e integración (8 módulos)
+│   ├── scripts/                   # create_master.py, diagnose_sanitizer.py
 │   ├── Dockerfile
 │   ├── requirements.txt
 │   └── constraints.txt
-├── frontend/
-│   ├── app.py
-│   ├── requirements.txt
-│   └── README.md
-├── docker-compose.yml
-├── PROJECT_INVENTORY.md
-└── .github/workflows/test.yml
+├── data/banco_pruebas/            # banco sintético de 120 PQRS (.json, .csv, reporte_distribucion.md)
+├── docs/                          # CONTRATOS_API_HU15_HU19.md y auditoria_prompt/
+├── frontend/                      # SPA React 18 + TypeScript + Vite + TailwindCSS (activa)
+│   ├── src/
+│   │   ├── api/                   # cliente Axios + refresh automático y módulos por recurso
+│   │   ├── components/            # auth guards, layout Public/Admin y componentes UI Radix
+│   │   ├── pages/                 # Landing, Radicar, Login y vistas admin/*
+│   │   ├── stores/                # Zustand (authStore, themeStore)
+│   │   ├── lib/                   # dates, errors, labels, utils
+│   │   ├── test/                  # a11y.test.tsx (Vitest + axe-core)
+│   │   └── types/                 # contratos TypeScript de la API
+│   ├── railway.toml
+│   └── README_DEPLOY.md
+├── frontend_streamlit_legacy/     # MVP anterior en Streamlit (archivado)
+├── scripts/                       # validar_banco_pqrs.py
+├── Dockerfile                     # build unificado Node 20 + Python 3.12 (SPA + API)
+├── docker-compose.yml             # servicios locales api y db
+├── heroku.yml                     # manifiesto build/release/run para Heroku
+└── PROJECT_INVENTORY.md
 ```
 
-`backend/app/main.py` registra los routers con `/api/v1` para PQRS, áreas,
-auditoría, estadísticas y alertas. Autenticación usa el prefijo independiente
-`/api/auth`; health usa `/health`.
+`backend/app/main.py` registra los routers de negocio (`stats`, `alert`, `audit`, `area`, `dashboard`, `ticket`) bajo ambos prefijos `/api/v1` y `/api`. Autenticación utiliza `/api/auth`; salud utiliza `/health`; y cuando existe `backend/static/index.html`, FastAPI monta `/assets` y un *catch-all* SPA para servir la aplicación React desde el mismo origen.
+
+---
 
 ## 5. Endpoints REST implementados
 
-> La columna **Auth** refleja las dependencias reales de los routers. Los
-> routers de PQRS y áreas tienen `Depends(get_current_user)` a nivel global.
+> Los routers de PQRS (salvo `POST /pqrs/`), áreas, auditoría, alertas, estadísticas y dashboard requieren token Bearer JWT.
 
-| Método | Endpoint | Descripción | Auth |
+| Método | Endpoint | Descripción | Auth / RBAC |
 |---|---|---|---|
-| POST | `/api/v1/pqrs/` | Crea una PQRS, sanitiza, clasifica, enruta, calcula SLA y persiste auditoría | Sí |
+| POST | `/api/v1/pqrs/` | Crea una PQRS, sanitiza, clasifica, enruta, calcula SLA y persiste auditoría | No (público con rate limit IP) |
 | POST | `/api/v1/pqrs/classify-poc` | Clasificación aislada para pruebas de concepto | Sí |
-| GET | `/api/v1/pqrs/` | Lista PQRS; filtros por tipo, estado, área, prioridad, SLA; paginación | Sí |
-| PATCH | `/api/v1/pqrs/{tracking_number}/tipo` | Cambia tipo y recalcula SLA; registra cambio | Sí |
-| GET | `/api/v1/pqrs/alerts` | Lista alertas `OVERDUE` y `DUE_SOON`, con filtro y paginación | Sí |
-| GET | `/api/v1/pqrs/stats` | Estadísticas de auditorías por fuente, globales y últimas 24 horas | Sí |
-| GET | `/api/v1/pqrs/{tracking_number}/audit` | Devuelve auditoría de IA de una PQRS | Sí |
-| GET | `/api/v1/areas/` | Lista áreas activas/sembradas | Sí |
-| GET | `/api/v1/areas/{area_id}` | Consulta un área | Sí |
-| POST | `/api/v1/areas/` | Crea un área | Sí, MASTER |
-| PATCH | `/api/v1/areas/{area_id}` | Actualiza un área | Sí, MASTER |
-| POST | `/api/auth/login` | Valida credenciales y emite access/refresh token | No |
-| POST | `/api/auth/refresh` | Rota refresh token y emite un nuevo par | No |
-| POST | `/api/auth/logout` | Revoca access token y marca refresh token como usado | Sí |
-| GET | `/api/auth/me` | Devuelve el funcionario autenticado | Sí |
-| POST | `/api/auth/funcionarios` | Crea un funcionario sujeto a reglas de rol/área | Sí, MASTER |
+| GET | `/api/v1/pqrs/` | Lista PQRS con filtros (`ticket_type`, `status`, `area_id`, `priority`, `needs_sla_validation`) y paginación | Sí (`ANALISTA` ve solo su área) |
+| GET | `/api/v1/pqrs/{ticket_id}` | Detalle completo con solicitante, SLA, IA y timeline `IA`/`HUMANO` (HU-16) | Sí (`ANALISTA` solo su área) |
+| PATCH | `/api/v1/pqrs/{tracking_number}/tipo` | Cambia tipo, recalcula SLA y registra cambio en `change_audits` | Sí (`ANALISTA` solo su área) |
+| PATCH | `/api/v1/pqrs/{ticket_id}/area` | Reasigna área activa sin alterar estado ni SLA (HU-15) | Sí (`ANALISTA` solo su área) |
+| PATCH | `/api/v1/pqrs/{ticket_id}/prioridad` | Cambia prioridad sin alterar estado ni SLA (HU-18) | Sí (`ANALISTA` solo su área) |
+| GET | `/api/v1/pqrs/alerts` | Lista alertas `OVERDUE` y `DUE_SOON` (o filtro por nivel) con paginación | Sí (`ANALISTA` solo su área) |
+| GET | `/api/v1/pqrs/stats` | Estadísticas de auditorías por fuente (`openai`/`heuristic`/`fallback`), global y 24 h | Sí (`ANALISTA` solo su área) |
+| GET | `/api/v1/pqrs/{tracking_number}/audit` | Última auditoría IA de una PQRS | Sí (`ANALISTA` solo su área) |
+| GET | `/api/v1/pqrs/{ticket_id}/auditoria-ia` | Histórico cronológico completo de decisiones IA (HU-17) | Sí, `SUPERVISOR` o `MASTER` |
+| GET | `/api/v1/dashboard/metricas` | Métricas agregadas en tiempo real por tipo, área, prioridad y SLA (HU-19) | Sí (`ANALISTA` solo su área) |
+| GET | `/api/v1/areas/` | Lista áreas ordenadas por nombre | Sí |
+| GET | `/api/v1/areas/{area_id}` | Consulta un área por ID | Sí |
+| POST | `/api/v1/areas/` | Crea un área | Sí, `MASTER` |
+| PATCH | `/api/v1/areas/{area_id}` | Actualiza un área | Sí, `MASTER` |
+| POST | `/api/auth/login` | Valida credenciales y emite `access_token` + `refresh_token` | No (rate limit 5 fallos / 5 min) |
+| POST | `/api/auth/refresh` | Rota `refresh_token` y detecta reuso por `family_id` | No |
+| POST | `/api/auth/logout` | Revoca `access_token` en blacklist y marca `refresh_token` como usado | Sí |
+| GET | `/api/auth/me` | Devuelve perfil del funcionario autenticado | Sí |
+| POST | `/api/auth/funcionarios` | Crea funcionario sujeto a reglas de rol/área | Sí, `MASTER` |
 | GET | `/health` | Healthcheck HTTP de la API | No |
-| GET | `/` | Comprueba disponibilidad general de la API | No |
+| GET | `/` | Sirve `static/index.html` si existe o JSON operativo de la API | No |
+
+---
 
 ## 6. Modelo de datos
 
-El código contiene **10 tablas SQLAlchemy**:
+El esquema contiene **10 tablas SQLAlchemy**:
 
 | Tabla | Propósito y relaciones principales |
 |---|---|
-| `tickets` | PQRS: radicado, texto original, tipo, prioridad, estado, área, fechas de radicación/vencimiento y bandera de validación SLA. Pertenece a un `claimant` y puede tener una auditoría IA, intentos y cambios. |
+| `tickets` | PQRS: radicado único, texto original, tipo, prioridad, estado, área, fechas de radicación/vencimiento y bandera `needs_sla_validation`. Pertenece a un `claimant` y se relaciona con `ai_audits`, `ai_audit_attempts` y `change_audits`. |
 | `areas` | Catálogo de áreas con código, nombre, email del manager, estado activo y bandera `is_default`. |
-| `claimants` | Ciudadanos; documento único, nombre, email y teléfono. Un ciudadano puede tener varios tickets. |
-| `ai_audits` | Relación 1-a-1 con `tickets`; decisión sugerida, justificación, textos, proveedor/modelo, fuente, tokens, latencia, confianza y respuesta cruda JSONB. |
-| `ai_audit_attempts` | Historial de intentos fallidos de clasificación asociado a un ticket. |
-| `change_audits` | Historial de cambios manuales de clasificación, responsable, motivo y valores anterior/nuevo. |
-| `funcionarios` | Usuarios del panel con `MASTER`, `SUPERVISOR` o `ANALISTA`; ANALISTA puede estar ligado a un área. |
-| `refresh_tokens` | Refresh tokens almacenados como hash, con expiración, uso y `family_id` para rotación/reuso. |
-| `token_blacklist` | JTI de access tokens revocados y fecha de expiración. |
-| `login_attempts` | Intentos exitosos/fallidos usados para rate limiting por usuario. |
+| `claimants` | Ciudadanos; documento único, tipo de documento, nombre, email y teléfono. |
+| `ai_audits` | Decisiones IA de una PQRS; texto original y sanitizado, justificación, sugerencias, proveedor/modelo, fuente, tokens, latencia, confianza y `raw_response` JSONB. |
+| `ai_audit_attempts` | Historial de intentos fallidos de clasificación contra el proveedor IA. |
+| `change_audits` | Historial de intervenciones humanas (`funcionario_id`, `responsible_user`, `event_type`, `modified_field`, `old_value`, `new_value`, `change_reason`). |
+| `funcionarios` | Usuarios del panel con rol `MASTER`, `SUPERVISOR` o `ANALISTA`; `ANALISTA` ligado obligatoriamente a un `area_id`. |
+| `refresh_tokens` | Refresh tokens almacenados como hash SHA-256, expiración, bandera `used` y `family_id`. |
+| `token_blacklist` | `jti` de access tokens revocados y fecha de expiración. |
+| `login_attempts` | Intentos exitosos/fallidos usados para *rate limiting* por usuario. |
 
 Enums funcionales:
 
-- Tipos: `PETITION`, `COMPLAINT`, `CLAIM`, `SUGGESTION`,
-  `INFORMATION_REQUEST`, `CONSULTATION`.
-- Prioridades: `HIGH`, `MEDIUM`, `LOW`.
-- Estados: `RECEIVED`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`.
-- Niveles de alerta: `OVERDUE`, `DUE_SOON`, `NORMAL`, `NO_DUE_DATE`.
+- **Tipos:** `PETITION`, `COMPLAINT`, `CLAIM`, `SUGGESTION`, `INFORMATION_REQUEST`, `CONSULTATION`.
+- **Prioridades:** `HIGH`, `MEDIUM`, `LOW`.
+- **Estados:** `RECEIVED`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`.
+- **Niveles de alerta:** `OVERDUE`, `DUE_SOON`, `NORMAL`, `NO_DUE_DATE`.
 
-La migración `152499059c9e_rename_departments_to_areas_and_seed.py` siembra el
-catálogo de áreas; el código de clasificación define 10 códigos de área,
-incluyendo `ATENCION_USUARIO`.
+La migración `152499059c9e_rename_departments_to_areas_and_seed.py` siembra las 10 áreas del catálogo (`ATENCION_USUARIO` por defecto, `FACTURACION`, `CARTERA`, `VENTAS`, `SOPORTE_TECNICO`, `TI`, `LOGISTICA`, `TALENTO_HUMANO`, `ADMINISTRACION`, `JURIDICA`).
+
+---
 
 ## 7. Seguridad implementada
 
-- **Access JWT:** firmado con el algoritmo configurado, expiración por defecto
-  de 60 minutos en Compose, `sub`, rol, `jti` y tipo de token.
-- **Refresh rotativo:** duración configurada de 7 días; cada uso marca el token
-  anterior como usado. El reuso invalida la familia (`family_id`).
-- **Blacklist:** logout registra el JTI del access token hasta su expiración.
-- **Rate limiting:** cinco intentos fallidos por username en una ventana de
-  cinco minutos producen `429`.
-- **RBAC:** niveles `MASTER > SUPERVISOR > ANALISTA`; la creación de
-  funcionarios requiere MASTER.
-- **Visibilidad por área:** un ANALISTA solo lista y modifica tickets de su
-  área.
-- **Contraseñas:** passlib con bcrypt.
-- **Sanitización:** Presidio analiza español con spaCy y reemplaza email,
-  teléfono, nombre y documento por marcadores como `[MASKED_EMAIL]`,
-  `[MASKED_PHONE]`, `[MASKED_NAME]` y `[MASKED_DOCUMENT]`.
-- **Fallback de sanitización:** ante una excepción, se registra el error y se
-  devuelve el texto original; este comportamiento está explícitamente
-  implementado y debe considerarse al evaluar el riesgo operativo.
-- **Contenedor:** runtime con usuario no root `appuser`, `tini`, `curl` y
-  healthcheck.
-- **Dependencias:** `constraints.txt` fija mínimos de seguridad para
-  dependencias transitivas.
+- **Access JWT:** firmado con HS256 (por defecto), expiración configurable (`60` min en Compose), `sub`, `role`, `jti` y `token_type`.
+- **Refresh rotativo:** duración de `7` días; cada renovación marca el token anterior como usado y el reuso invalida toda la familia (`family_id`).
+- **Blacklist:** `logout` registra el `jti` del access token hasta su expiración.
+- **Rate limiting en login:** cinco intentos fallidos por `username` en 5 minutos producen `429`.
+- **Rate limiting en radicación pública:** `SlidingWindowRateLimiter` por IP en memoria (`15` solicitudes / `60` s por defecto, configurable con `PUBLIC_PQRS_RATE_LIMIT_MAX` y `PUBLIC_PQRS_RATE_LIMIT_WINDOW_SECONDS`).
+- **RBAC y alcance por área:** jerarquía `MASTER > SUPERVISOR > ANALISTA`. Un `ANALISTA` solo ve y modifica tickets de su área; `SUPERVISOR` accede a auditoría IA completa; `MASTER` administra áreas y funcionarios.
+- **Contraseñas:** `passlib` con `bcrypt`.
+- **Sanitización PII en 3 capas (`SHU-12-1`):** Presidio + spaCy `es_core_news_md` + regex colombianos enmascaran `EMAIL_ADDRESS` (`[MASKED_EMAIL]`), `PHONE_NUMBER` (`[MASKED_PHONE]`), `PERSON` (`[MASKED_NAME]`), `CO_CEDULA` (`[MASKED_DOCUMENT]`), `CO_NIT` (`[MASKED_NIT]`) y `CO_ADDRESS` (`[MASKED_ADDRESS]`), ignorando `MISC` (Capa C), exigiendo `score >= 0.85` en `PERSON` (Capa B) y aplicando `ALLOWLIST_TOKENS` + filtro de inicio de oración (Capa A). Incluye fallback regex determinista si Presidio/spaCy no cargan; si ocurriera una excepción inesperada en tiempo de ejecución, registra el error y retorna el texto original.
+- **CORS:** orígenes permitidos configurables mediante `CORS_ORIGINS` con `allow_credentials=True`.
+- **Contenedor y dependencias:** runtime con usuario no-root `appuser`, `tini`, `healthcheck` y pines de seguridad en `backend/constraints.txt`.
 
-## 8. Frontend Streamlit
+---
 
-Archivo principal: `frontend/app.py`.
+## 8. Frontend activo (React + Vite)
 
-- **Autenticación:** formulario de usuario/contraseña, persistencia del par
-  token en `st.session_state`, consulta de `/api/auth/me`, logout y limpieza de
-  sesión.
-- **Dashboard:** total de PQRS, vencidas, próximas a vencer y gráfico de
-  distribución `openai`/`heuristic`/`fallback`.
-- **Listado:** tabla paginada con tipo, prioridad, estado, área, vencimiento y
-  creación; filtros por tipo, estado, prioridad y área.
-- **Detalle:** selección explícita de radicado, datos del ticket, área,
-  manager, auditoría, justificación, textos original/sanitizado y metadata.
-- **Creación:** formulario de ciudadano y texto libre dentro de `st.form`,
-  validaciones locales, datos de ejemplo, POST de creación y consulta de
-  auditoría posterior.
-- **Alertas:** filtro por `OVERDUE`/`DUE_SOON` y colores visuales.
-- **Presentación:** tabs Dashboard, Listado, Alertas y Crear PQRS; CSS mínimo,
-  columnas, expanders y colores por prioridad/alerta.
-- **Errores:** mensajes con `st.error`, tratamiento de 401 con limpieza de
-  sesión y sin mostrar tracebacks.
-- **Configuración:** `API_BASE_URL` configurable por entorno; predeterminado
-  `http://localhost:8000`.
+Punto de entrada de rutas: [frontend/src/App.tsx](frontend/src/App.tsx).
+
+- **Vistas públicas (`PublicLayout`):**
+  - `/` (`LandingPage`): presentación de capacidades del sistema y acceso a radicación o login.
+  - `/radicar` (`RadicarPage`): asistente de 3 pasos (datos del solicitante, detalle de la solicitud y confirmación con copia del radicado) validado con React Hook Form + Zod.
+  - `/login` (`LoginPage`): inicio de sesión para funcionarios con redirección automática al panel.
+- **Panel administrativo (`AdminLayout`, protegido con `RequireAuth` y `RequireRole`):**
+  - `/admin/dashboard` (`DashboardPage`): KPIs y gráficas Recharts (por tipo, área, prioridad, cumplimiento SLA y fuente de clasificación).
+  - `/admin/pqrs` (`PqrsListPage`): tabla paginada con filtros por estado, prioridad, área y tipo, más búsqueda local por radicado/área.
+  - `/admin/pqrs/:id` (`PqrsDetailPage`): ficha completa del solicitante, SLA, justificación IA, línea de tiempo `IA` vs `HUMANO`, historial técnico de auditoría IA (para `SUPERVISOR`/`MASTER`) y modales de cambio de tipo, reasignación de área y cambio de prioridad.
+  - `/admin/alertas` (`AlertsPage`): listado de PQRS vencidas y próximas a vencer filtrables por nivel.
+  - `/admin/areas` (`AreasPage`): consulta del catálogo (`SUPERVISOR`/`MASTER`) y creación/edición (`MASTER`).
+  - `/admin/funcionarios` (`FuncionariosPage`): registro de nuevos analistas, supervisores o masters (exclusivo `MASTER`).
+- **Cliente HTTP y UX:** interceptores Axios en [frontend/src/api/client.ts](frontend/src/api/client.ts) con cola de renovación automática de `access_token` ante respuestas `401`, carga perezosa (*lazy loading*) de páginas, soporte de tema claro/oscuro (`themeStore.ts`) y pruebas automatizadas de accesibilidad con `axe-core`.
+- **Legado:** el prototipo inicial en Streamlit se conserva archivado en [frontend_streamlit_legacy/](frontend_streamlit_legacy/).
+
+---
 
 ## 9. Infraestructura y calidad
 
-### Docker Compose
-
-`docker-compose.yml` define:
-
-- `db`: PostgreSQL 16 Alpine, volumen persistente y healthcheck con
-  `pg_isready`.
-- `api`: imagen construida desde `backend/Dockerfile`, espera a la base
-  saludable, aplica `alembic upgrade head` y arranca Uvicorn con dos workers.
-- Variables de entorno para base de datos, proveedor/modelo de IA y secretos
-  JWT; las claves sensibles se inyectan desde el entorno.
-
-### Imagen de API
-
-`backend/Dockerfile` usa dos etapas:
-
-1. `builder`: Python 3.12 slim, herramientas de compilación, entorno virtual,
-   dependencias, actualización de herramientas y descarga de
-   `es_core_news_md`.
-2. `runtime`: Python 3.12 slim, librerías mínimas, entorno virtual copiado,
-   usuario no root, `tini`, healthcheck y Uvicorn.
+### Despliegue
+- **Local (`docker-compose.yml`):** servicios `db` (`postgres:16-alpine` con volumen y healthcheck) y `api` ([backend/Dockerfile](backend/Dockerfile) multi-stage con `alembic upgrade head` automático).
+- **Unificado / Heroku ([Dockerfile](Dockerfile) raíz + [heroku.yml](heroku.yml)):** Stage 1 (`node:20-alpine`) compila `frontend/dist` con `VITE_API_BASE_URL=/api/v1`; Stage 2 (`python:3.12-slim`) instala dependencias backend + `es_core_news_md` y copia el frontend compilado a `/app/static` para servir API y SPA desde FastAPI.
+- **Desacoplado / Railway ([frontend/railway.toml](frontend/railway.toml), [frontend/README_DEPLOY.md](frontend/README_DEPLOY.md)):** compila `frontend/` con Railpack y sirve `dist` con `npx serve -s dist -l $PORT`.
 
 ### CI/CD
-
-`.github/workflows/test.yml` contiene:
-
-- Job `test`: PostgreSQL 16 como servicio, Python 3.12, instalación de
-  dependencias de desarrollo, descarga del modelo spaCy, migraciones, pytest y
-  reporte de cobertura para Codecov.
-- Job `docker-build`: construcción de la imagen con Buildx y smoke test de
-  `/` y `/health`.
+[`.github/workflows/test.yml`](.github/workflows/test.yml) ejecuta:
+- Job `test`: PostgreSQL 16, Python 3.12, `requirements-dev.txt`, descarga de `es_core_news_md`, `alembic upgrade head`, `pytest` con reporte de cobertura XML para Codecov.
+- Job `docker-build`: construcción de imagen con Buildx y *smoke test* HTTP sobre `/` y `/health`.
 
 ### Migraciones
+Existen **10 archivos de migración** en `backend/alembic/versions/` hasta la revisión cabeza `b2c3d4e5f6a7`:
+1. `6e820bd17449_initial_ticket_schema.py` — esquema inicial de tickets, solicitantes y departamentos.
+2. `8c4f1a2b3d4e_add_funcionarios_table.py` — tabla `funcionarios` y enum de roles.
+3. `152499059c9e_rename_departments_to_areas_and_seed.py` — renombrado a `areas` y siembra de las 10 áreas.
+4. `05607d0df446_add_original_and_sanitized_text_to_ai_.py` — textos original y sanitizado en `ai_audits`.
+5. `0260da80b911_rename_areas_pkey.py` — ajuste de clave primaria en `areas`.
+6. `a1b2c3d4e5f6_add_auth_token_tables.py` — `refresh_tokens`, `token_blacklist` y `login_attempts`.
+7. `9d5e6f7a8b9c_add_ticket_filter_indexes.py` — índices compuestos/individuales para filtros de tickets.
+8. `f7c866f6b757_add_ticket_types_sla_validation_and_.py` — tipos `INFORMATION_REQUEST`/`CONSULTATION`, `needs_sla_validation` y tabla `change_audits`.
+9. `fc9b7aa1bd27_add_ai_audit_attempts_and_.py` — tabla `ai_audit_attempts` y `classification_source`.
+10. `b2c3d4e5f6a7_audit_hu17_hu18_enhancements.py` — soporte multi-auditoría IA por ticket y columna `funcionario_id` en `change_audits`.
 
-Actualmente hay **9 archivos de migración**:
+### Pruebas verificadas
+- **Backend (`pytest` contra PostgreSQL):** **262 pruebas aprobadas, 1 `xfail` esperado** (`test_default_area_is_unique`), repartidas en 9 módulos unitarios (`backend/tests/unit/`) y 8 módulos de integración (`backend/tests/integration/`).
+- **Frontend (`npm run test:a11y` con Vitest + `axe-core`):** **3/3 pruebas de accesibilidad aprobadas** en `/radicar`, `/login` y `/admin/dashboard` ([a11y.test.tsx](frontend/src/test/a11y.test.tsx)).
 
-1. Esquema inicial de tickets.
-2. Funcionarios.
-3. Renombrado de departamentos a áreas y datos semilla.
-4. Texto original/sanitizado en auditoría.
-5. Ajuste de clave primaria de áreas.
-6. Tablas de tokens y autenticación.
-7. Índices para filtros de tickets.
-8. Tipos de ticket y validación SLA.
-9. Intentos de auditoría IA y cambios relacionados.
+---
 
-### Pruebas
+## 10. Resumen de métricas técnicas del repositorio
 
-La suite está separada en:
-
-- **Unitarias:** clasificador, cascada, heurística, sanitizador, SLA y
-  resolución de áreas.
-- **Integración:** tickets, listado, auditoría, alertas, estadísticas, áreas,
-  autenticación y validación SLA.
-
-El estado de trabajo reporta **99 pruebas pasando** y una cobertura aproximada
-de **85% en servicios críticos**. En el entorno de elaboración de este
-inventario, el comando `pytest` no estaba disponible en el PATH, por lo que
-esas dos cifras no se reejecutaron localmente en esta sesión.
-
-## 10. Métricas técnicas
-
-| Métrica | Estado observado |
+| Métrica | Estado verificado |
 |---|---|
-| Backend | Aproximadamente 5.000 líneas, según el contexto del proyecto |
-| Frontend | Aproximadamente 667 líneas en `frontend/app.py` al momento del inventario |
-| Endpoints | 18 rutas explícitas, incluyendo `/`, health, CRUD de áreas, clasificación POC y cambio de tipo |
+| Endpoints explícitos | 23 rutas HTTP (más *catch-all* SPA cuando existe `static/index.html`) |
 | Tablas SQLAlchemy | 10 |
-| Migraciones | 9 archivos |
-| Pruebas | 99 pasando, reportadas por el estado del proyecto |
-| Cobertura | Aproximadamente 85% en servicios críticos, reportada |
-| Historias listadas | HU-07, HU-08, HU-09, HU-10/SLA, HU-12, HU-13, HU-14 y SHU-12-1 |
+| Migraciones Alembic | 10 archivos (cabeza `b2c3d4e5f6a7`) |
+| Pruebas Backend (`pytest`) | 262 aprobadas, 1 `xfail` esperado |
+| Pruebas Frontend (`vitest` a11y) | 3 aprobadas (`axe-core`) |
+| Historias implementadas | HU-07, HU-08, HU-09, HU-10/SLA, HU-12, HU-13, HU-14, HU-15, HU-16, HU-17, HU-18, HU-19 y SHU-12-1 |
 
-Los conteos de líneas son aproximados y no sustituyen una medición generada
-por `cloc` o una herramienta equivalente.
+---
 
 ## 11. Decisiones arquitectónicas
 
-1. **Cascada de clasificación:** OpenAI con Structured Outputs, después
-   heurística local por palabras clave y finalmente una clasificación fija
-   `PETITION`/`MEDIUM`/`ATENCION_USUARIO`. La creación no se bloquea por una
-   falla del LLM.
-2. **Sanitización antes de IA:** la clasificación recibe el texto sanitizado,
-   mientras la auditoría conserva ambos textos para trazabilidad.
-3. **Resolución contra catálogo:** códigos inexistentes, inactivos o el área
-   predeterminada se resuelven de forma segura al área por defecto.
-4. **SLA determinista:** los plazos se calculan fuera del LLM usando días
-   hábiles colombianos; `CONSULTATION` queda sin fecha y requiere validación
-   humana.
-5. **Auditoría persistente:** se almacena la decisión, justificación, fuente,
-   metadata y errores de intentos para permitir revisión posterior.
-6. **RBAC jerárquico y alcance por área:** el backend aplica permisos y limita
-   la visibilidad de ANALISTA.
-7. **Docker multi-stage y no root:** reduce tamaño/superficie del runtime y
-   separa dependencias de construcción.
-8. **Streamlit para el MVP:** prioriza demostrabilidad del motor, integración
-   rápida y navegación funcional sobre una arquitectura frontend de
-   producción.
+1. **Cascada de clasificación:** OpenAI con *Structured Outputs*, después heurística local por palabras clave y finalmente fallback fijo `PETITION`/`MEDIUM`/`ATENCION_USUARIO`. La radicación nunca se bloquea por fallas del LLM.
+2. **Sanitización previa en 3 capas:** Presidio + spaCy `es_core_news_md` enmascara PII antes de invocar al LLM, conservando ambos textos en `ai_audits` para trazabilidad y evitando falsos positivos en español mediante `ALLOWLIST_TOKENS` y filtro posicional.
+3. **Resolución segura contra catálogo:** códigos desconocidos, áreas inactivas o ausentes se resuelven al área predeterminada (`ATENCION_USUARIO`).
+4. **SLA determinista:** cálculo fuera del LLM usando días hábiles colombianos (`holidays-co-full`), con validación humana obligatoria para `CONSULTATION`.
+5. **Auditoría dual (IA + Humana):** `ai_audits`, `ai_audit_attempts` y `change_audits` permiten reconstruir una línea de tiempo completa por PQRS.
+6. **RBAC jerárquico y alcance por área:** aislamiento por área para `ANALISTA` y acceso restringido a auditoría técnica IA para `SUPERVISOR`/`MASTER`.
+7. **Contenedores multi-stage y no-root:** optimización de imagen y reducción de superficie de ataque en producción.
+8. **SPA React + Vite con opción unificada:** interfaz de producción desacoplada con TypeScript/Tailwind/Radix que además puede compilarse dentro del contenedor FastAPI para despliegues de un solo servicio en Heroku.
 
-## 12. Repositorio
+---
+
+## 12. Repositorio y flujo completo de demostración
 
 **Repositorio:** [Sagamo-max/pqrs-intelligent-system](https://github.com/Sagamo-max/pqrs-intelligent-system)
 
-Incluye:
+Flujo end-to-end del sistema en producción:
 
-- Código backend y frontend.
-- Pruebas unitarias e integración.
-- Dockerfile y Docker Compose.
-- Migraciones Alembic.
-- Workflow de CI.
-- README del proyecto y documentación específica del backend/frontend.
-- Script `backend/scripts/create_master.py` para bootstrap del usuario MASTER.
-
-## 13. Evidencia del flujo completo
-
-El flujo reportado para la demostración del MVP es:
-
-1. Login como funcionario MASTER y recepción de `access_token`.
-2. Creación de una PQRS de facturación.
-3. Clasificación esperada como `CLAIM`, prioridad `HIGH` y área
-   `FACTURACION` cuando el proveedor devuelve esa decisión.
-4. Sanitización de nombre, documento/email y otros identificadores antes de
-   clasificar.
-5. Persistencia de `decision_justification` en `ai_audits`.
-6. Consulta del listado desde el frontend con filtros.
-7. Consulta de alertas vencidas o próximas a vencer.
-8. Consulta del detalle y auditoría de IA.
-9. Logout con blacklist del access token y consumo invalidado de refresh token.
-
-La salida exacta de clasificación depende del proveedor configurado; si OpenAI
-no está disponible, la evidencia debe identificar si se utilizó `heuristic` o
-`fallback`.
+1. Ciudadano radica una solicitud desde `/radicar` (`POST /api/v1/pqrs/`, público con *rate limit*) y obtiene su código `PQRS-XXXXXXXX`.
+2. Backend sanitiza el texto, clasifica con OpenAI (o cascada), calcula el SLA legal y guarda `tickets`, `ai_audits` y `ai_audit_attempts`.
+3. Funcionario inicia sesión en `/login` (`POST /api/auth/login`) y accede al panel administrativo.
+4. En `/admin/dashboard` consulta métricas agregadas en tiempo real y distribución por fuente IA/heurística/fallback.
+5. En `/admin/pqrs` y `/admin/pqrs/:id` filtra radicados, inspecciona la línea de tiempo `IA`/`HUMANO`, revisa la auditoría técnica IA (`SUPERVISOR`/`MASTER`) o ejecuta intervenciones auditadas (cambio de tipo, área o prioridad).
+6. En `/admin/alertas` monitorea solicitudes `OVERDUE` o `DUE_SOON`.
+7. Al cerrar sesión (`POST /api/auth/logout`), el access token entra en `token_blacklist` y el refresh token queda invalidado.
